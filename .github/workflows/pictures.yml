@@ -1,0 +1,65 @@
+name: pictures
+run-name: pictures ${{ inputs.tag }}
+
+# Started by hand only. There is no pull request trigger, so nobody else's change can reach the secrets.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Names the draft release that holds the encrypted source, and this run
+        required: true
+      sum:
+        description: SHA-256 of the source before it was encrypted
+        required: true
+
+# Draft releases are only visible with write access, and the source waits in one.
+permissions:
+  contents: write
+
+jobs:
+  share:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        share: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    steps:
+      - name: Fetch the source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_KEY: ${{ secrets.SOURCE_KEY }}
+          TAG: ${{ inputs.tag }}
+          SUM: ${{ inputs.sum }}
+        run: |
+          set -eu
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p source.sealed -D "$RUNNER_TEMP"
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:SOURCE_KEY -in "$RUNNER_TEMP/source.sealed" -out "$RUNNER_TEMP/source.tgz"
+          test "$(openssl dgst -sha256 -r "$RUNNER_TEMP/source.tgz" | cut -d ' ' -f 1)" = "$SUM"
+          mkdir -p src "$RUNNER_TEMP/result"
+          tar -C src -xzf "$RUNNER_TEMP/source.tgz"
+
+      - name: Install the browser
+        working-directory: src
+        run: |
+          set -eu
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm ci --prefix design/kit --no-audit --no-fund
+          npx playwright install --with-deps --only-shell chromium
+
+      - name: Take the pictures
+        run: bash src/scripts/ci/pictures.sh "${{ matrix.share }}" "${{ strategy.job-total }}" "$RUNNER_TEMP/result"
+
+      - name: Seal the results
+        if: ${{ !cancelled() }}
+        run: bash src/scripts/ci/seal.sh "$RUNNER_TEMP/result" "$RUNNER_TEMP/result.sealed"
+
+      - name: Keep the sealed results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: result-${{ matrix.share }}
+          path: ${{ runner.temp }}/result.sealed
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
