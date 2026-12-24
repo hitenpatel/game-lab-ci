@@ -1,0 +1,72 @@
+name: ios
+run-name: ios ${{ inputs.tag }}
+
+# Started by hand only. There is no pull request trigger, so nobody else's change can reach the secrets.
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Commit to build
+        required: true
+      tag:
+        description: Shown in the title, so that the caller finds its run
+        default: ''
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 110
+    env:
+      WANTED_SHA: ${{ inputs.sha }}
+    steps:
+      - name: Clone the source
+        env:
+          SOURCE: ${{ secrets.SOURCE_URL }}
+          TOKEN: ${{ secrets.SOURCE_TOKEN }}
+        run: |
+          set -eu
+          auth=$(printf 'oauth2:%s' "$TOKEN" | base64)
+          echo "::add-mask::$auth"
+          git -c http.extraheader="AUTHORIZATION: basic $auth" clone --quiet "$SOURCE" src
+          git -C src checkout --quiet --detach "$WANTED_SHA"
+          mkdir -p "$RUNNER_TEMP/result"
+
+      - name: Install Flutter 3.47.8
+        run: |
+          set -eu
+          git clone -q --depth 1 -b 3.47.8 https://github.com/flutter/flutter.git "$HOME/flutter"
+          test "$(git -C "$HOME/flutter" rev-parse HEAD)" = 737ba8f885dc774b53b442759999a312c9461e4e
+          echo "$HOME/flutter/bin" >> "$GITHUB_PATH"
+          "$HOME/flutter/bin/flutter" --version
+          xcodebuild -version
+
+      - name: Install Maestro 2.6.0
+        run: |
+          set -eu
+          curl -fsSL -o "$RUNNER_TEMP/maestro.zip" https://github.com/mobile-dev-inc/maestro/releases/download/cli-2.6.0/maestro.zip
+          echo "80185105a5d7e227e3b3fbcf225f45b312508ea676a9fc8e1b1aa1cac8b9ff6e  $RUNNER_TEMP/maestro.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP/unzipped"
+          echo "$RUNNER_TEMP/unzipped/maestro/bin" >> "$GITHUB_PATH"
+
+      - name: Build and test
+        run: |
+          set -o pipefail
+          bash src/scripts/ci/ios.sh "$RUNNER_TEMP/result" | tee "$RUNNER_TEMP/summary.txt"
+
+      - name: Seal the results
+        if: ${{ !cancelled() }}
+        run: |
+          set -eu
+          cp "$RUNNER_TEMP/summary.txt" "$RUNNER_TEMP/result/" || true
+          bash src/scripts/ci/seal.sh "$RUNNER_TEMP/result" "$RUNNER_TEMP/result.sealed"
+
+      - name: Keep the sealed results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: result
+          path: ${{ runner.temp }}/result.sealed
+          retention-days: 3
+          compression-level: 0
