@@ -1,6 +1,6 @@
 # game-lab-ci
 
-Build workflows for a private project. The source is on a private host and is cloned when a run starts; nothing from it is stored here. Runs are started by hand for a given commit.
+Build workflows for a private project. The source is private and is not stored here: whoever starts a run hands it over encrypted, and it is removed when the run ends. Runs are started by hand.
 
 - `ios.yml`: simulator builds, tests on an iPhone simulator, and an unsigned release build.
 - `android.yml`: debug, profile and unsigned release builds, and tests on an emulator.
