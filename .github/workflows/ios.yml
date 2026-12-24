@@ -18,7 +18,9 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-26
+    # GitHub is at times short of Apple silicon Macs and drops the run after 15 minutes. scripts/app-ci.sh then asks
+    # again, and every second attempt goes to an Intel Mac, which has its own queue.
+    runs-on: ${{ contains(fromJSON('["2", "4", "6", "8", "10", "12", "14", "16", "18", "20"]'), github.run_attempt) && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 110
     steps:
       - name: Fetch the source
@@ -30,7 +32,9 @@ jobs:
         run: |
           set -eu
           tool=openssl
-          [ ! -x /opt/homebrew/opt/openssl@3/bin/openssl ] || tool=/opt/homebrew/opt/openssl@3/bin/openssl
+          for o in /opt/homebrew/opt/openssl@3/bin/openssl /usr/local/opt/openssl@3/bin/openssl; do
+            [ ! -x "$o" ] || { tool="$o"; break; }
+          done
           gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p source.sealed -D "$RUNNER_TEMP"
           "$tool" enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:SOURCE_KEY -in "$RUNNER_TEMP/source.sealed" -out "$RUNNER_TEMP/source.tgz"
           test "$("$tool" dgst -sha256 -r "$RUNNER_TEMP/source.tgz" | cut -d ' ' -f 1)" = "$SUM"
