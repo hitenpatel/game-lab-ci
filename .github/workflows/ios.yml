@@ -60,6 +60,9 @@ jobs:
           echo "$RUNNER_TEMP/unzipped/maestro/bin" >> "$GITHUB_PATH"
 
       - name: Build and test
+        # Ends before the job does: a job that reaches its own limit is broken off and keeps no results, a step
+        # that reaches its limit has failed and the results so far are still sealed and kept.
+        timeout-minutes: 175
         run: |
           set -o pipefail
           bash src/scripts/ci/ios.sh "$RUNNER_TEMP/result" | tee "$RUNNER_TEMP/summary.txt"
