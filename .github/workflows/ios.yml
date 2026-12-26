@@ -19,9 +19,10 @@ permissions:
 jobs:
   build:
     # GitHub is at times short of Apple silicon Macs and drops the run after 15 minutes. scripts/app-ci.sh then asks
-    # again, and every second attempt goes to an Intel Mac, which has its own queue.
-    runs-on: ${{ contains(fromJSON('["2", "4", "6", "8", "10", "12", "14", "16", "18", "20"]'), github.run_attempt) && 'macos-26-intel' || 'macos-26' }}
-    # An Intel Mac was not done after 110 minutes; the others need about 45.
+    # again. The Intel Macs are no way out: on 25 and 26 Dec 2026 three runs went there, two were not done after 200
+    # minutes and the third lost its machine, and none kept a result.
+    runs-on: macos-26
+    # A run needs about 45 minutes.
     timeout-minutes: 200
     steps:
       - name: Fetch the source
